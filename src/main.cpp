@@ -9,7 +9,7 @@
 
 using namespace std;
 
-#define NETWORK_ADAPTER "enp7s0"
+#define NETWORK_ADAPTER "enp3s0"
 //#define NETWORK_ADAPTER "enx00e04c68026a"
 
 int main(int argc, char *argv[])
