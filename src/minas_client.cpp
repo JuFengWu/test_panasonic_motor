@@ -527,7 +527,51 @@ void MinasClient::setProfileDeceleration(uint32_t val)
     uint32_t u32val = (uint32_t)val;
     manager_.writeSDO<uint32_t>(slave_no_, 0x6084, 0x00, u32val);
 }
+void MinasClient::set_limit(){
+    manager_.writeSDO<uint32_t>(slave_no_, 0x6080, 0x00, 1000); // 先測 1000
+    manager_.writeSDO<uint32_t>(slave_no_, 0x607F, 0x00, 100000); // 先給大一些做排除測試
+}
+void MinasClient::readSDOLog(){
+    uint32_t i32_607D_01;
+    uint32_t i32_607D_02;
+    uint32_t i32_6080_00;
+    uint32_t v_607c;
+    uint32_t v_607B_00;
+    uint32_t v_607B_01;
+    uint32_t v_607B_02;
+    
+    i32_607D_01 = manager_.readSDO<uint32_t>(slave_no_, 0x607D, 0x01 );
+    i32_607D_02 = manager_.readSDO<uint32_t>(slave_no_, 0x607D, 0x02 );
+    i32_6080_00 = manager_.readSDO<uint32_t>(slave_no_, 0x6080, 0x00);
 
+    v_607c = manager_.readSDO<uint32_t>(slave_no_, 0x607C, 0x00);
+    v_607B_00 = manager_.readSDO<uint32_t>(slave_no_, 0x607B, 0x00);
+    v_607B_01 = manager_.readSDO<uint32_t>(slave_no_, 0x607B, 0x01);
+    v_607B_02 = manager_.readSDO<uint32_t>(slave_no_, 0x607B, 0x02);
+
+    printf("607D_01 is %d, 607D_02 is %d\n", i32_607D_01, i32_607D_02);
+    //printf("0x6080 is %d\n", i32_6080_00);
+    
+    std::cout<<"607C is "<<v_607c<<" ,607B_00 is "<<v_607B_00<<" ,607B_01 is"<< v_607B_01 <<" ,607B_02 is "<<v_607B_02<<std::endl;
+
+    uint32_t i32_60FD_00;
+    i32_60FD_00 = manager_.readSDO<uint32_t>(slave_no_, 0x60FD, 0x00);
+
+    //std::cout << "0x60FD DI " << " value=0x" << std::hex << i32_60FD_00 << std::dec << std::endl;
+
+    uint32_t i32_607A_00;
+    i32_607A_00 = manager_.readSDO<uint32_t>(slave_no_, 0x607A, 0x00 );
+    uint32_t i32_6064_00;
+    i32_6064_00 = manager_.readSDO<uint32_t>(slave_no_, 0x6064, 0x00 );
+    std::cout << "6064H " <<i32_6064_00 << " 607AH " << i32_607A_00 << std::endl;
+
+
+    int16_t i16_3513;
+    i16_3513 = manager_.readSDO<int16_t>(slave_no_, 0x3513, 0x00);
+
+    std::cout << "3513H " <<i16_3513<<std::endl; 
+
+}
 void MinasClient::setInterpolationTimePeriod(int us)
 {
     uint32_t u32val;

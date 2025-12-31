@@ -394,6 +394,7 @@ bool EtherCatManager::initSoem(const std::string &ifname)
         l = sizeof(sync0_cycle_time);
         ret += ec_SDOread(cnt, 0x1c32, 0x0a, FALSE, &l, &sync0_cycle_time, EC_TIMEOUTRXM);
         printf("PDO syncmode %02x, cycle time %d ns (min %d), sync0 cycle time %d ns, ret = %d\n", sync_mode, cycle_time, minimum_cycle_time, sync0_cycle_time, ret);
+
     }
 
     printf("\nFinished configuration successfully\n");

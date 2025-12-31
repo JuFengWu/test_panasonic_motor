@@ -4,11 +4,11 @@
 #include <string>
 #include <getopt.h>
 #include <time.h>
-#include <thread>
-#include <chrono>
+
 #include "minas_app.h"
 #include "time_stamp.h"
-
+#include <thread>
+#include <chrono>
 
 void timespecInc(struct timespec &tick, int nsec)
 {
@@ -24,151 +24,178 @@ using namespace std;
 int main(int argc, char *argv[])
 {
 
-    int operation_mode = 0x08; // (cvp) 0x01 is pp mode , 0x08 is csp mode
-    std::string ifname = "enp3s0";
+  std::string ifname = "enp3s0";
+  ethercat::EtherCatManager manager(ifname);
 
-    cout << "=========>> [Enter minasInit]" << endl;
+  vector<minas_control::MinasClient *> vecClient;
+  vector<MinasHandle> hMinas;
+  vector<bool> vecArriveFlag;
+  vector<minas_control::MinasOutput> vecOutput;
+  vector<minas_control::MinasInput> vecInput;
 
-    ethercat::EtherCatManager manager(ifname);
-    std::vector<minas_control::MinasClient *> clients;
-    for (int i = 0; i < manager.getNumClients(); i++ )
+  vector<int32_t> vecInitialPos;
+
+  for (uint8_t clientNo = 0; clientNo < manager.getNumClients(); clientNo++)
     {
-      clients.push_back(new minas_control::MinasClient(manager, i+1));
+        vecClient.push_back(new minas_control::MinasClient(manager, clientNo + 1));
+        
+        //-- change to MINAS driver ID
+        hMinas.push_back(clientNo);
+
+        //-- motor not arrive
+        vecArriveFlag.push_back(FALSE);
     }
 
-    for (std::vector<minas_control::MinasClient*>::iterator it = clients.begin(); it != clients.end(); ++it)
+  //up is construct minas
+
+  cout << "=========>> [Enter minasInit]" << endl;
+  
+    for (uint8_t clientNo = 0; clientNo < hMinas.size(); clientNo++)
     {
-      minas_control::MinasClient* client = (*it);
-      // clear error
-      client->reset();
+        minas_control::MinasClient *client = vecClient[clientNo];
 
-      // set paramete from PANATERM test program
-      client->setTrqueForEmergencyStop(100); // 100%
-      client->setOverLoadLevel(50);          // 50%
-      client->setOverSpeedLevel(120);        // r/min
-      client->setMotorWorkingRange(0.1);     // 0.1
+        //-- clear error
+        client->reset();
 
-      client->setInterpolationTimePeriod(4000);     // 4 msec
+        //-- set paramete from PANATERM test program
+        client->setTrqueForEmergencyStop(100);      // 100%
+        client->setOverLoadLevel(50);               // 50%
+        client->setOverSpeedLevel(1200);             // r/min
+        client->setMotorWorkingRange(0.1);          // 0.1
 
-      // servo on
-      client->servoOn();
+        client->setInterpolationTimePeriod(4000);   // 4 msec
 
+        //-- servo on
+        client->servoOn();
 
-      std::cout<<"before sleep"<<std::endl;
-      std::this_thread::sleep_for(std::chrono::seconds(5));
-      std::cout<<"end sleep"<<std::endl;
-
-
-      // get current positoin
-      minas_control::MinasInput input = client->readInputs();
-      int32 current_position = input.position_actual_value;
-
-      // set target position
-      minas_control::MinasOutput output;
-      memset(&output, 0x00, sizeof(minas_control::MinasOutput));
-      if ( operation_mode == 0x01 ){ // (pp) position profile mode
-	      output.target_position = (current_position > 0)?(current_position - 0x100000):(current_position + 0x100000);
-	    } else{ // (csp) cyclic synchronous position mode
-	      output.target_position = current_position;
-	    }
-      output.max_motor_speed = 120;  // rad/min
-      output.target_torque = 500;    // 0% (unit 0.1%)
-      output.max_torque    = 500;    // 50% (unit 0.1%)
-      output.controlword   = 0x001f; // move to operation enabled + new-set-point (bit4) + change set immediately (bit5)
-
-      // change to cyclic synchronous position mode
-      output.operation_mode = operation_mode;
-      //output.operation_mode = 0x08; // (csp) cyclic synchronous position mode
-      //output.operation_mode = 0x01; // (pp) position profile mode
-
-      // set profile velocity
-      client->setProfileVelocity(0x20000000);
-
-      // pp control model setup (see statusword(6041.h) 3) p.107)
-      client->writeOutputs(output);
-      while ( ! (input.statusword & 0x1000) ) {// bit12 (set-point-acknowledge)
-	    input = client->readInputs();
-      }
-      output.controlword   &= ~0x0010; // clear new-set-point (bit4)
-      client->writeOutputs(output);
-
-      
-    } // for clients
-
-
-    double period = 4e+6;
-    struct timespec tick;
-    clock_gettime(CLOCK_REALTIME, &tick);
-    timespecInc(tick, period);
-    usleep(4*1000);
-
-    for (int i = 0; i <= 2000; i++ ) {
-      for (std::vector<minas_control::MinasClient*>::iterator it = clients.begin(); it != clients.end(); ++it){
-        minas_control::MinasClient* client = (*it);
+        //-- get a initial position for motor action once
         minas_control::MinasInput input = client->readInputs();
-        minas_control::MinasOutput output = client->readOutputs();
-        if ( i % 10 == 0){
-            printf("err = %04x, ctrl %04x, status %04x, op_mode = %2d, pos = %08x, vel = %08x, tor = %08x\n",
-               input.error_code, output.controlword, input.statusword, input.operation_mode, input.position_actual_value, input.velocity_actual_value, input.torque_actual_value);
-            if ( input.statusword & 0x0400 ) { // target reached (bit 10)
-              printf("target reached\n");
-              break;
-            }
-            printf("Tick %8d.%09d\n", tick.tv_sec, tick.tv_nsec);
-            printf("Input:\n");
-            printf(" 603Fh %08x :Error code\n", input.error_code);
-            printf(" 6041h %08x :Statusword\n", input.statusword);
-            printf(" 6061h %08x :Modes of operation display\n", input.operation_mode);
-            printf(" 6064h %08x :Position actual value\n", input.position_actual_value);
-            printf(" 606Ch %08x :Velocity actual value\n", input.velocity_actual_value);
-            printf(" 6077h %08x :Torque actual value\n", input.torque_actual_value);
-            printf(" 60B9h %08x :Touch probe status\n", input.touch_probe_status);
-            printf(" 60BAh %08x :Touch probe pos1 pos value\n", input.touch_probe_posl_pos_value);
-            printf(" 60FDh %08x :Digital inputs\n", input.digital_inputs);
-            printf("Output:\n");
-            printf(" 6040h %08x :Controlword\n", output.controlword);
-            printf(" 6060h %08x :Mode of operation\n", output.operation_mode);
-            printf(" 6071h %08x :Target Torque\n", output.target_torque);
-            printf(" 6072h %08x :Max Torque\n", output.max_torque);
-            printf(" 607Ah %08x :Target Position\n", output.target_position);
-            printf(" 6080h %08x :Max motor speed\n", output.max_motor_speed);
-            printf(" 60B8h %08x :Touch Probe function\n", output.touch_probe_function);
-            printf(" 60FFh %08x :Target Velocity\n", output.target_velocity);
-            printf(" 60B0h %08x :Position Offset\n", output.position_offset);
-          }
+        vecInput.push_back(input);
+
+
+        vecInitialPos.push_back(vecInput[clientNo].position_actual_value);
+
+        //-- set target position
+        minas_control::MinasOutput output;
+        memset(&output, 0x00, sizeof(minas_control::MinasOutput));
+        vecOutput.push_back(output);
+
+        //-- Position control
+        //vecTargetPos.push_back(vecInitialPos[clientNo]);
+
+        client->printPDSStatus(input);
+        client->printPDSOperation(input);
+    }
     
-        //output.controlword   |= 0x0004; // enable new-set-point (bit4)
-        // (csp) cyclic synchronous position mode
-        if ( output.operation_mode == 0x08 )
-        {
-          output.position_offset = 0x80000*sin(i/200.0);
-        }
+    cout << "=========>> [Leave minasInit]" << endl;
+   
+    std::cout<<"before sleep"<<std::endl;
+    //std::this_thread::sleep_for(std::chrono::seconds(3));
+    std::cout<<"end sleep"<<std::endl;
+
+    //up is init OK
+
+    vector<int32_t> vecBasePos;   // CSP base position per axis
+    vector<bool>    vecCspReady;  // CSP init flag per axis
+
+    vecBasePos.resize(hMinas.size());
+    vecCspReady.resize(hMinas.size(), false);
+    struct timespec tick;
+    for (uint8_t i = 0; i < hMinas.size(); i++) {
+
+        minas_control::MinasClient* client = vecClient[i];
+        minas_control::MinasOutput& output = vecOutput[i];
+        minas_control::MinasInput  input;
+
+        // 切 CSP（只做一次）
+        output.operation_mode = 0x08;
         client->writeOutputs(output);
-      } // for clients
-    
-        //usleep(4*1000);
-      timespecInc(tick, period);
-        // check overrun
-      struct timespec before;
-      clock_gettime(CLOCK_REALTIME, &before);
-      double overrun_time = (before.tv_sec + double(before.tv_nsec)/NSEC_PER_SECOND) -  (tick.tv_sec + double(tick.tv_nsec)/NSEC_PER_SECOND);
-      if (overrun_time > 0.0){
-        fprintf(stderr, "  overrun: %f", overrun_time);
+
+        // 等 CSP mode ready
+        do {
+            input = client->readInputs();
+        } while (input.operation_mode != 0x08);
+
+        // 鎖定 base position
+        vecBasePos[i] = input.position_actual_value;
+        vecCspReady[i] = true;
+
+        client->servoOn();
+        
+        //client->readSDOLog();
+    }
+
+    std::cout<<"before sleep in set csp"<<std::endl;
+    //std::this_thread::sleep_for(std::chrono::seconds(3));
+    std::cout<<"end sleep in set csp"<<std::endl;
+
+    const long period_ns = 4000 * 1000; // 4ms
+    const int period_us = 4000; // 4ms
+  
+    //clock_gettime(CLOCK_MONOTONIC, &tick);
+
+    for(int t=0;t<250;t++){
+      for (uint8_t i = 0; i < hMinas.size(); i++) {
+        minas_control::MinasClient* client = vecClient[i];
+        minas_control::MinasOutput& output = vecOutput[i];
+        auto input = client->readInputs();
+        client->set_limit();
+        output.operation_mode = 0x08;
+        output.controlword = 0x0F;
+        output.target_position = input.position_actual_value;  // ★讓誤差=0
+        vecBasePos[i] = input.position_actual_value;
+        client->writeOutputs(output);
+        std::this_thread::sleep_for(std::chrono::microseconds(4000));
+
       }
-      clock_nanosleep(CLOCK_REALTIME, TIMER_ABSTIME, &tick, NULL);
+      
     }
 
-    
+    for (int k = 0; k < 2000; k++) {
 
-    for (std::vector<minas_control::MinasClient *>::iterator it = clients.begin(); it != clients.end(); ++it){
-      minas_control::MinasClient* client = (*it);
-      minas_control::MinasInput input = client->readInputs();
-      client->printPDSStatus(input);
-      client->printPDSOperation(input);
-      client->servoOff();
+        for (uint8_t i = 0; i < hMinas.size(); i++) {
+
+            if (!vecCspReady[i]) continue;
+
+            minas_control::MinasClient* client = vecClient[i];
+            minas_control::MinasOutput& output = vecOutput[i];
+
+            output.operation_mode = 0x08;
+            output.controlword    = 0x0F;
+            //output.target_position = vecBasePos[i]; // 先保持不動  OK
+            
+            //vecBasePos[i] = vecBasePos[i] + 10;
+            //output.target_position = vecBasePos[i];
+            output.target_position = vecBasePos[i] + (int32_t)(10000 * sin(2.0 * M_PI * k / 1000.0));
+            std::cout<<"aa"<<std::endl;
+            
+            client->writeOutputs(output);
+
+            auto input = client->readInputs();
+
+            client->readSDOLog();
+          //std::cout << "act=" << input.position_actual_value
+          //<< " tgt=" << output.target_position << "\n";
+        }
+
+        std::this_thread::sleep_for(std::chrono::microseconds(period_us));
     }
 
 
-    printf("End program\n");
+    for (vector<minas_control::MinasClient *>::iterator it = vecClient.begin(); it != vecClient.end(); ++it)
+    {
+        minas_control::MinasClient *client = (*it);
+        
+        minas_control::MinasInput input = client->readInputs();
+
+        client->printPDSStatus(input);
+        client->printPDSOperation(input);
+
+        //-- servo off
+        client->servoOff();
+    }
+
+    cout << "=========>> [Leave minasFree]" << endl;
+
     return 0;
 }

@@ -23,7 +23,7 @@
 
 #include <osal.h>
 #include "ethercat_manager.h"
-
+#include <iostream>
 // Forward declaration of EtherCatManager
 namespace ethercat
 {
@@ -213,6 +213,10 @@ public:
    * \brief print control status from input data
    */
     void printPDSControl(const MinasInput input) const;
+
+    void readSDOLog();
+
+    void set_limit();
 
 private:
     /**
